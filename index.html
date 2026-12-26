@@ -31,8 +31,9 @@
   <meta property="og:site_name" content="TUMBLEY & MUGLEY"/>
   
   <!-- Favicon -->
-  <link rel="icon" type="image/svg+xml" href="favicon.svg"/>
-  <link rel="apple-touch-icon" href="favicon-512.png"/>
+  <link rel="icon" sizes="32x32" href="favicon.ico?v=2"/>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2"/>
+  <link rel="apple-touch-icon" href="favicon-512.png?v=2"/>
   
   <!-- Fonts -->
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;600&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
@@ -2104,8 +2105,9 @@
     </div>
 
     <div style="margin-top:2.5rem;padding-top:2rem;border-top:1px solid var(--sand);">
-      <button class="btn-add" onclick="saveBrandSettings()">Save Brand Settings</button>
-      <button class="btn-cancel-form" onclick="resetBrandSettings()" style="margin-left:1rem;">Reset to Default</button>
+      <button class="btn-add" id="saveBrandBtn" onclick="saveBrandSettings()">Save Brand Settings</button>
+      <button class="btn-cancel-form" id="resetBrandBtn" onclick="resetBrandSettings()" style="margin-left:1rem;">Reset to Default</button>
+      <p id="brandSaveStatus" role="status" aria-live="polite" style="margin-top:1rem;font-size:0.9rem;font-weight:500;min-height:1.4em;"></p>
     </div>
   </div><!-- end brand-panel-body -->
 </div><!-- end brand-panel -->
@@ -3127,8 +3129,8 @@
     }
   }
 
-  // ── BRAND SETTINGS ──
-  let brandSettings = {
+  // ── BRAND SETTINGS (saved in Firestore: settings/brand) ──
+  const BRAND_DEFAULTS = {
     logo: null,
     favicon: null,
     storeName: 'TUMBLEY™ & MUGLEY™',
@@ -3141,101 +3143,228 @@
     socialFacebook: '',
     socialTwitter: ''
   };
+  // Setting name -> form field id
+  const BRAND_FIELDS = {
+    storeName: 'storeName',
+    tagline: 'storeTagline',
+    email: 'storeEmail',
+    phone: 'storePhone',
+    accentColor: 'accentColor',
+    secondaryColor: 'secondaryColor',
+    socialInstagram: 'socialInstagram',
+    socialFacebook: 'socialFacebook',
+    socialTwitter: 'socialTwitter'
+  };
+  const brandDoc = db.collection('settings').doc('brand');
+  let brandImages = {};       // newly chosen images, not saved yet
+  let brandFormTouched = false;
+  let brandImageLoading = 0;
 
-  function handleLogoUpload(input) {
+  const defaultIcons = Array.from(document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]'))
+    .map(el => el.outerHTML);
+
+  function setBrandStatus(msg, type) {
+    const el = document.getElementById('brandSaveStatus');
+    el.textContent = msg;
+    el.style.color = type === 'error' ? '#B3261E' : (type === 'ok' ? '#2E7D32' : 'var(--stone)');
+  }
+
+  function setBrandBusy(busy, label) {
+    const btn = document.getElementById('saveBrandBtn');
+    btn.disabled = busy;
+    btn.textContent = busy ? label : 'Save Brand Settings';
+    document.getElementById('resetBrandBtn').disabled = busy;
+  }
+
+  function showBrandImage(kind, dataUrl) {
+    const preview = document.getElementById(kind + 'Preview');
+    const placeholder = document.getElementById(kind + 'Placeholder');
+    preview.style.backgroundImage = dataUrl ? `url("${dataUrl}")` : '';
+    preview.style.display = dataUrl ? 'block' : 'none';
+    placeholder.style.display = dataUrl ? 'none' : 'flex';
+  }
+
+  function applyFavicon(dataUrl) {
+    document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(el => el.remove());
+    if (dataUrl) {
+      ['icon', 'apple-touch-icon'].forEach(rel => {
+        const link = document.createElement('link');
+        link.rel = rel;
+        link.href = dataUrl;
+        document.head.appendChild(link);
+      });
+    } else {
+      defaultIcons.forEach(html => document.head.insertAdjacentHTML('beforeend', html));
+    }
+  }
+
+  // Shows saved settings on the page. Runs for every visitor.
+  function applyBrandSettings(data, fillForm) {
+    const b = Object.assign({}, BRAND_DEFAULTS, data);
+    const isColor = v => /^#[0-9a-f]{6}$/i.test(v);
+    const isImage = v => typeof v === 'string' && /^data:image\/[\w.+-]+;base64,[\w+/=]+$/.test(v);
+    if (!isColor(b.accentColor)) b.accentColor = BRAND_DEFAULTS.accentColor;
+    if (!isColor(b.secondaryColor)) b.secondaryColor = BRAND_DEFAULTS.secondaryColor;
+    if (!isImage(b.logo)) b.logo = null;
+    if (!isImage(b.favicon)) b.favicon = null;
+
+    document.documentElement.style.setProperty('--accent', b.accentColor);
+    document.documentElement.style.setProperty('--mugley', b.secondaryColor);
+    applyFavicon(b.favicon);
+
+    if (fillForm) {
+      Object.keys(BRAND_FIELDS).forEach(key => {
+        document.getElementById(BRAND_FIELDS[key]).value = b[key];
+      });
+      showBrandImage('logo', b.logo);
+      showBrandImage('favicon', b.favicon);
+    }
+  }
+
+  async function loadBrandSettings() {
+    try {
+      const snap = await brandDoc.get();
+      if (snap.exists) applyBrandSettings(snap.data(), !brandFormTouched);
+    } catch (err) {
+      console.error('Could not load brand settings:', err);
+    }
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('That file could not be read.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Firestore holds at most 1 MB per document, so large pictures are made smaller first
+  async function prepareBrandImage(file, maxSize) {
+    let url = await readFileAsDataUrl(file);
+    if (/\.ico$/i.test(file.name)) url = url.replace(/^data:[^;,]*/, 'data:image/x-icon');
+    if (!url.startsWith('data:image/')) throw new Error('Please choose an image file.');
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error('That image could not be opened. Please try a PNG file.'));
+      img.src = url;
+    });
+    if (url.length <= 150000) return url;
+    const w = img.naturalWidth || maxSize;
+    const h = img.naturalHeight || maxSize;
+    const scale = Math.min(1, maxSize / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    let out = canvas.toDataURL('image/png');
+    if (out.length > 450000) out = canvas.toDataURL('image/webp', 0.85);
+    if (out.length > 450000) throw new Error('That image is too large. Please choose a smaller one.');
+    return out;
+  }
+
+  async function handleBrandImage(input, kind, maxSize) {
     const file = input.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      brandSettings.logo = e.target.result;
-      const preview = document.getElementById('logoPreview');
-      const placeholder = document.getElementById('logoPlaceholder');
-      preview.style.backgroundImage = `url(${e.target.result})`;
-      preview.style.display = 'block';
-      placeholder.style.display = 'none';
-    };
-    reader.readAsDataURL(file);
+    brandFormTouched = true;
+    brandImageLoading++;
+    try {
+      const url = await prepareBrandImage(file, maxSize);
+      brandImages[kind] = url;
+      showBrandImage(kind, url);
+      setBrandStatus('Image ready. Tap "Save Brand Settings" to keep it.');
+    } catch (err) {
+      setBrandStatus('⚠ ' + err.message, 'error');
+    } finally {
+      brandImageLoading--;
+      input.value = '';
+    }
+  }
+  function handleLogoUpload(input) { return handleBrandImage(input, 'logo', 600); }
+  function handleFaviconUpload(input) { return handleBrandImage(input, 'favicon', 180); }
+
+  // Resolves only after the server confirms the write
+  async function writeBrandSettings(data) {
+    if (!currentUser || !currentUser.isAdmin) {
+      throw new Error('Please sign in with your admin account first.');
+    }
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('The server did not confirm the save. Check your internet, refresh the page and see if your changes are there.')), 15000);
+    });
+    try {
+      await Promise.race([
+        brandDoc.set(Object.assign({}, data, {
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }), { merge: true }),
+        timeout
+      ]);
+    } catch (err) {
+      if (err.code === 'permission-denied') {
+        throw new Error('Firebase blocked the save. The Firestore rules need to allow admins to write to "settings".');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
-  function handleFaviconUpload(input) {
-    const file = input.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      brandSettings.favicon = e.target.result;
-      const preview = document.getElementById('faviconPreview');
-      const placeholder = document.getElementById('faviconPlaceholder');
-      preview.style.backgroundImage = `url(${e.target.result})`;
-      preview.style.display = 'block';
-      placeholder.style.display = 'none';
-    };
-    reader.readAsDataURL(file);
+  async function saveBrandSettings() {
+    if (brandImageLoading) {
+      setBrandStatus('⚠ The image is still loading. Try again in a moment.', 'error');
+      return;
+    }
+    const data = Object.assign({}, brandImages);
+    Object.keys(BRAND_FIELDS).forEach(key => {
+      data[key] = document.getElementById(BRAND_FIELDS[key]).value.trim();
+    });
+    setBrandBusy(true, 'Saving…');
+    setBrandStatus('Saving…');
+    try {
+      await writeBrandSettings(data);
+      brandImages = {};
+      brandFormTouched = false;
+      document.documentElement.style.setProperty('--accent', data.accentColor);
+      document.documentElement.style.setProperty('--mugley', data.secondaryColor);
+      if (data.favicon) applyFavicon(data.favicon);
+      setBrandStatus('✓ Brand settings saved', 'ok');
+      showToast('✓ Brand settings saved');
+    } catch (err) {
+      console.error('Brand settings save failed:', err);
+      setBrandStatus('⚠ Not saved. ' + err.message, 'error');
+      showToast('⚠ Brand settings were not saved');
+    } finally {
+      setBrandBusy(false);
+    }
   }
 
-  function saveBrandSettings() {
-    brandSettings.storeName = document.getElementById('storeName').value;
-    brandSettings.tagline = document.getElementById('storeTagline').value;
-    brandSettings.email = document.getElementById('storeEmail').value;
-    brandSettings.phone = document.getElementById('storePhone').value;
-    brandSettings.accentColor = document.getElementById('accentColor').value;
-    brandSettings.secondaryColor = document.getElementById('secondaryColor').value;
-    brandSettings.socialInstagram = document.getElementById('socialInstagram').value;
-    brandSettings.socialFacebook = document.getElementById('socialFacebook').value;
-    brandSettings.socialTwitter = document.getElementById('socialTwitter').value;
-
-    console.log('Brand settings saved:', brandSettings);
-    
-    // Apply accent color to CSS
-    document.documentElement.style.setProperty('--accent', brandSettings.accentColor);
-    document.documentElement.style.setProperty('--mugley', brandSettings.secondaryColor);
-    
-    flashSaved();
-    showToast('✓  Brand settings saved successfully!');
-  }
-
-  function resetBrandSettings() {
+  async function resetBrandSettings() {
     if (!confirm('Reset all brand settings to default?')) return;
-    
-    document.getElementById('storeName').value = 'TUMBLEY™ & MUGLEY™';
-    document.getElementById('storeTagline').value = 'Premium Drinkware';
-    document.getElementById('storeEmail').value = '';
-    document.getElementById('storePhone').value = '';
-    document.getElementById('accentColor').value = '#C4A97D';
-    document.getElementById('secondaryColor').value = '#7A9BAF';
-    document.getElementById('socialInstagram').value = '';
-    document.getElementById('socialFacebook').value = '';
-    document.getElementById('socialTwitter').value = '';
-    
-    // Reset logo previews
-    const logoPreview = document.getElementById('logoPreview');
-    const logoPlaceholder = document.getElementById('logoPlaceholder');
-    logoPreview.style.display = 'none';
-    logoPlaceholder.style.display = 'flex';
-    
-    const faviconPreview = document.getElementById('faviconPreview');
-    const faviconPlaceholder = document.getElementById('faviconPlaceholder');
-    faviconPreview.style.display = 'none';
-    faviconPlaceholder.style.display = 'flex';
-    
-    brandSettings = {
-      logo: null,
-      favicon: null,
-      storeName: 'TUMBLEY™ & MUGLEY™',
-      tagline: 'Premium Drinkware',
-      email: '',
-      phone: '',
-      accentColor: '#C4A97D',
-      secondaryColor: '#7A9BAF',
-      socialInstagram: '',
-      socialFacebook: '',
-      socialTwitter: ''
-    };
-    
-    document.documentElement.style.setProperty('--accent', '#C4A97D');
-    document.documentElement.style.setProperty('--mugley', '#7A9BAF');
-    
-    showToast('✓  Brand settings reset to default');
+    setBrandBusy(true, 'Resetting…');
+    setBrandStatus('Resetting…');
+    try {
+      await writeBrandSettings(BRAND_DEFAULTS);
+      brandImages = {};
+      brandFormTouched = false;
+      applyBrandSettings({}, true);
+      setBrandStatus('✓ Brand settings reset to default', 'ok');
+      showToast('✓ Brand settings reset to default');
+    } catch (err) {
+      console.error('Brand settings reset failed:', err);
+      setBrandStatus('⚠ Not reset. ' + err.message, 'error');
+      showToast('⚠ Brand settings were not reset');
+    } finally {
+      setBrandBusy(false);
+    }
   }
+
+  document.getElementById('brandPanelBody').addEventListener('input', () => {
+    brandFormTouched = true;
+    setBrandStatus('');
+  });
+  loadBrandSettings();
+
 
   function switchTab(t) {
     document.getElementById('addForm').classList.toggle('active', t==='add');
