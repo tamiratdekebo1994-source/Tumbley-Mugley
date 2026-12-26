@@ -692,6 +692,17 @@
       color: var(--charcoal);
       border: 1px solid var(--sand);
     }
+    .nav-right .signin-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      min-width: 40px;
+      padding: 0;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
     .signin-btn:hover {
       background: var(--cream);
       border-color: var(--charcoal);
@@ -1301,6 +1312,7 @@
     .product-price { font-size: 1.1rem; font-weight: 500; color: var(--charcoal); }
     .add-btn { background: var(--charcoal); color: var(--cream); border: none; padding: 0.55rem 1.1rem; font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; font-family: 'DM Sans', sans-serif; transition: background 0.25s; }
     .add-btn:hover { background: var(--accent); }
+    .add-btn:disabled { background: transparent; color: var(--stone); border: 1px solid var(--sand); cursor: default; }
     .empty-state { grid-column: 1/-1; text-align: center; padding: 5rem 2rem; color: var(--stone); }
     .empty-state p { font-family: 'Cormorant Garamond', serif; font-size: 1.5rem; margin-bottom: 0.6rem; color: var(--charcoal); }
     .empty-state span { font-size: 0.85rem; }
@@ -1532,6 +1544,18 @@
       /* Keep hamburger visible on desktop too */
       .hamburger-menu { display: flex !important; }
     }
+  
+    /* Keep the whole top bar visible on small phones */
+    @media (max-width: 480px) {
+      .nav-right .signin-btn { width: 34px; height: 34px; min-width: 34px; }
+    }
+    @media (max-width: 400px) {
+      nav .nav-brand-pair .nav-logo, nav .nav-brand-pair .nav-logo-mugley { font-size: 0.72rem; letter-spacing: 0.1em; }
+      nav .nav-cart { padding-left: 0.4rem; padding-right: 0.4rem; }
+    }
+    @media (max-width: 345px) {
+      nav .nav-brand-pair .nav-logo, nav .nav-brand-pair .nav-logo-mugley { font-size: 0.62rem; letter-spacing: 0.04em; }
+    }
   </style>
 </head>
 <body class="admin-mode">
@@ -1575,8 +1599,8 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg>
       Cart <span class="cart-count" id="cartCount">0</span>
     </button>
-    <button class="auth-btn signin-btn" onclick="showSignIn()">
-      Sign In
+    <button class="auth-btn signin-btn" onclick="showSignIn()" aria-label="Sign in" title="Sign in">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
     </button>
   </div>
 </nav>
@@ -1721,7 +1745,7 @@
       </div>
     </div>
     <div class="form-actions">
-      <button class="btn-add" onclick="addProduct()">Add to Shop</button>
+      <button class="btn-add" id="addProductBtn" onclick="addProduct()">Add to Shop</button>
       <button class="btn-cancel-form" onclick="clearForm()">Clear</button>
       <span class="form-error" id="formError"></span>
     </div>
@@ -2610,14 +2634,15 @@
     
     if (currentUser) {
       // Show user name and allow logout
-      signInBtn.textContent = currentUser.firstName;
+      signInBtn.title = `Signed in as ${currentUser.firstName}. Tap to log out`;
+      signInBtn.setAttribute('aria-label', signInBtn.title);
       signInBtn.onclick = function(e) {
         e.preventDefault();
         userLogout();
       };
       signInBtn.style.background = 'var(--accent)';
       signInBtn.style.color = 'var(--white)';
-      signInBtn.style.border = 'none';
+      signInBtn.style.border = '1px solid var(--accent)';
       
       console.log('User logged in:', currentUser.firstName, 'isAdmin:', currentUser.isAdmin);
       
@@ -2635,7 +2660,8 @@
       }
     } else {
       // Show Sign In
-      signInBtn.textContent = 'Sign In';
+      signInBtn.title = 'Sign in';
+      signInBtn.setAttribute('aria-label', 'Sign in');
       signInBtn.onclick = function(e) {
         e.preventDefault();
         showSignIn();
@@ -2654,7 +2680,7 @@
   }
 
   function userLogout() {
-    if (!confirm('Logout from your account?')) return;
+    if (!confirm(`You are signed in as ${currentUser ? currentUser.firstName : 'a customer'}. Log out?`)) return;
 
     ['adminPanelBody', 'paymentPanelBody', 'brandPanelBody', 'ordersPanelBody', 'messagesPanelBody'].forEach(id => {
       const el = document.getElementById(id);
@@ -2665,7 +2691,7 @@
   }
 
   // ── DATA ──
-  let products = [
+  const DEFAULT_PRODUCTS = [
     { id:1, name:'Classic Tumbler',   sub:'40 oz · Stainless Steel · Matte Gold',  price:42.00, badge:'Bestseller', type:'tumbler', color:'#C4A97D', brand:'tumbley' },
     { id:2, name:'Forest Tumbler',    sub:'30 oz · Double Wall · Sage Green',       price:38.00, badge:'',           type:'tumbler', color:'#6B7F6E', brand:'tumbley' },
     { id:3, name:'Latte Mug',         sub:'16 oz · Ceramic · Warm Sand',            price:28.00, badge:'New',        type:'mug',     color:'#D9CFC0', brand:'mugley'  },
@@ -2676,10 +2702,120 @@
     { id:8, name:'Sage Mug',          sub:'16 oz · Stoneware · Sage Glaze',         price:32.00, badge:'',           type:'mug',     color:'#8FAF8A', brand:'mugley'  },
     { id:9, name:'Terracotta Mug',    sub:'14 oz · Ceramic · Earthy Rust',          price:29.00, badge:'Bestseller', type:'mug',     color:'#C4704A', brand:'mugley'  },
   ];
-  let nextId = 10;
+  let products = [];
   let cartCount = 0;
   let cartItems = [];
   let selectedPayment = null;
+
+  // ── SHOP SWITCH ──
+  // false = products show "Coming soon" and nobody can order.
+  // Change to true only after the checkout code is live in Firebase and has been tested.
+  const SHOP_OPEN = false;
+
+  function shopIsOpen() {
+    if (!SHOP_OPEN) showToast('Coming soon. Our shop is not open for orders yet.');
+    return SHOP_OPEN;
+  }
+
+  // ── PRODUCT STORAGE (saved in Firestore: products/{id}) ──
+  // Until the first change is saved, the shop shows DEFAULT_PRODUCTS.
+  // The first save copies them all to the database and adds products/_catalog as a marker.
+  const productsCol = db.collection('products');
+  let productsReady = false;
+  let productsSeeded = false;
+  let productsBusy = false;
+  let pendingPhotoLoading = false;
+
+  function cleanProduct(d) {
+    const id = Number(d.id);
+    const price = Number(d.price);
+    if (!Number.isSafeInteger(id) || !d.name || !(price >= 0)) return null;
+    return {
+      id,
+      name: String(d.name),
+      sub: String(d.sub || ''),
+      price,
+      badge: String(d.badge || ''),
+      type: d.type === 'mug' ? 'mug' : 'tumbler',
+      color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#C4A97D',
+      brand: d.brand === 'mugley' ? 'mugley' : 'tumbley',
+      photo: /^data:image\/[\w.+-]+;base64,[\w+/=]+$/.test(d.photo || '') ? d.photo : null
+    };
+  }
+
+  async function loadProducts() {
+    const grid = document.getElementById('productsGrid');
+    grid.innerHTML = '<div class="empty-state"><p>Loading products…</p></div>';
+    try {
+      const snap = await productsCol.get();
+      productsSeeded = snap.docs.some(d => d.id === '_catalog');
+      products = productsSeeded
+        ? snap.docs.filter(d => d.id !== '_catalog').map(d => cleanProduct(d.data())).filter(Boolean).sort((a, b) => a.id - b.id)
+        : DEFAULT_PRODUCTS.map(p => ({ ...p }));
+      productsReady = true;
+    } catch (err) {
+      console.error('Could not load products:', err);
+      if (err.code !== 'permission-denied') {
+        grid.innerHTML = '<div class="empty-state"><p>Products could not load.</p><span>Please check your internet and refresh the page.</span></div>';
+        return;
+      }
+      products = DEFAULT_PRODUCTS.map(p => ({ ...p }));
+    }
+    renderProducts();
+    renderEditTable();
+  }
+
+  // Writes one change and resolves only after the server confirms it
+  async function writeProduct(id, data) {
+    if (!currentUser || !currentUser.isAdmin) throw new Error('Please sign in with your admin account first.');
+    if (!productsReady) throw new Error('The products have not loaded. Refresh the page and try again.');
+    const batch = db.batch();
+    if (!productsSeeded) {
+      DEFAULT_PRODUCTS.forEach(p => { if (p.id !== id) batch.set(productsCol.doc(String(p.id)), { ...p }); });
+      batch.set(productsCol.doc('_catalog'), { seeded: true });
+    }
+    const ref = productsCol.doc(String(id));
+    if (data) batch.set(ref, data); else batch.delete(ref);
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('The server did not confirm. Check your internet, then refresh to see if the change is there.')), 15000);
+    });
+    try {
+      await Promise.race([batch.commit(), timeout]);
+      productsSeeded = true;
+    } catch (err) {
+      if (err.code === 'permission-denied') throw new Error('Firebase blocked the save. Check that the new Firestore rules are published.');
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Shows progress on the button, and success or the reason it failed
+  async function runProductChange(btn, busyText, work, doneText) {
+    if (productsBusy) { showToast('⚠ Please wait for the last change to finish.'); return false; }
+    productsBusy = true;
+    const label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = busyText; }
+    try {
+      await work();
+      showToast(doneText);
+      return true;
+    } catch (err) {
+      console.error('Product change failed:', err);
+      showToast('⚠ Not saved. ' + err.message);
+      return false;
+    } finally {
+      productsBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
+  }
+
+  // Price in dollars with whole cents, or null. Stripe's minimum charge is $0.50.
+  function readPrice(value) {
+    const price = Math.round(parseFloat(value) * 100) / 100;
+    return price >= 0.5 && price <= 10000 ? price : null;
+  }
 
   // ── SVG HELPERS ──
   function darken(hex, amt) {
@@ -2744,7 +2880,7 @@
           <p class="product-sub">${esc(p.sub)}</p>
           <div class="product-footer">
             <span class="product-price">$${p.price.toFixed(2)}</span>
-            <button class="add-btn" onclick="addToCart(this,'${esc(p.name)}',${p.price})">Add +</button>
+            <button class="add-btn" onclick="addToCartById(${p.id}, this)" ${SHOP_OPEN ? '' : 'disabled'}>${SHOP_OPEN ? 'Add +' : 'Coming soon'}</button>
           </div>
         </div>
       </div>`).join('');
@@ -2779,76 +2915,90 @@
         </td>
         <td>
           <div class="row-actions">
-            <button class="btn-save-row"   onclick="saveRow(${p.id})">Save</button>
-            <button class="btn-delete-row" onclick="deleteProduct(${p.id})">Delete</button>
+            <button class="btn-save-row"   onclick="saveRow(${p.id}, this)">Save</button>
+            <button class="btn-delete-row" onclick="deleteProduct(${p.id}, this)">Delete</button>
           </div>
         </td>
       </tr>`).join('');
   }
 
   // ── SAVE ROW ──
-  function saveRow(id) {
+  async function saveRow(id, btn) {
     const p = products.find(x=>x.id===id); if (!p) return;
     const name  = document.getElementById(`en-${id}`).value.trim();
-    const price = parseFloat(document.getElementById(`ep-${id}`).value);
+    const price = readPrice(document.getElementById(`ep-${id}`).value);
     if (!name)          { showToast('⚠ Name cannot be empty.');       return; }
-    if (isNaN(price)||price<0){ showToast('⚠ Enter a valid price.'); return; }
-    p.name  = name;
-    p.sub   = document.getElementById(`es-${id}`).value.trim();
-    p.price = price;
-    p.badge = document.getElementById(`eb-${id}`).value;
-    renderProducts();
-    flashSaved();
-    showToast(`✓  "${name}" updated`);
+    if (price === null) { showToast('⚠ Enter a price of at least $0.50.'); return; }
+    const updated = {
+      ...p, name, price,
+      sub: document.getElementById(`es-${id}`).value.trim(),
+      badge: document.getElementById(`eb-${id}`).value
+    };
+    await runProductChange(btn, 'Saving…', async () => {
+      await writeProduct(id, updated);
+      Object.assign(p, updated);
+      renderProducts();
+    }, `✓ "${name}" saved`);
   }
 
   // ── DELETE ──
-  function deleteProduct(id) {
+  async function deleteProduct(id, btn) {
     const p = products.find(x=>x.id===id); if (!p) return;
     if (!confirm(`Delete "${p.name}"? This cannot be undone.`)) return;
-    products = products.filter(x=>x.id!==id);
-    renderProducts();
-    renderEditTable();
-    flashSaved();
-    showToast(`✓  "${p.name}" deleted`);
+    await runProductChange(btn, 'Deleting…', async () => {
+      await writeProduct(id, null);
+      products = products.filter(x=>x.id!==id);
+      renderProducts();
+      const row = document.getElementById(`row-${id}`);
+      if (row) row.remove();
+      if (!products.length) renderEditTable();
+    }, `✓ "${p.name}" deleted`);
   }
 
   // ── ADD ──
   let pendingPhoto = null;
 
-  function handlePhotoUpload(input) {
+  async function handlePhotoUpload(input) {
     const file = input.files[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      pendingPhoto = e.target.result;
+    const err = document.getElementById('formError');
+    err.textContent = '';
+    pendingPhotoLoading = true;
+    try {
+      pendingPhoto = await prepareBrandImage(file, 800);
       const label = document.getElementById('photoUploadLabel');
-      const text  = document.getElementById('photoUploadText');
       label.classList.add('has-photo');
-      label.innerHTML = `<img class="photo-preview-thumb" src="${pendingPhoto}" alt="preview" /><span id="photoUploadText">✓ ${file.name.length > 20 ? file.name.slice(0,18)+'…' : file.name}</span>`;
-    };
-    reader.readAsDataURL(file);
+      label.innerHTML = `<img class="photo-preview-thumb" src="${pendingPhoto}" alt="preview" /><span id="photoUploadText">✓ ${esc(file.name.length > 20 ? file.name.slice(0,18)+'…' : file.name)}</span>`;
+    } catch (e) {
+      err.textContent = e.message;
+    } finally {
+      pendingPhotoLoading = false;
+      input.value = '';
+    }
   }
 
-  function addProduct() {
+  async function addProduct() {
     const name  = document.getElementById('newName').value.trim();
     const sub   = document.getElementById('newSub').value.trim();
-    const price = parseFloat(document.getElementById('newPrice').value);
+    const price = readPrice(document.getElementById('newPrice').value);
     const badge = document.getElementById('newBadge').value;
     const type  = document.getElementById('newType').value;
     const brand = document.getElementById('newBrand').value;
     const color = document.getElementById('newColor').value;
-    const photo = pendingPhoto || null;
     const err   = document.getElementById('formError');
-    if (!name)             { err.textContent='Product name is required.'; return; }
-    if (isNaN(price)||price<0) { err.textContent='Please enter a valid price.'; return; }
+    if (!name)               { err.textContent='Product name is required.'; return; }
+    if (price === null)      { err.textContent='Please enter a price of at least $0.50.'; return; }
+    if (pendingPhotoLoading) { err.textContent='The photo is still loading. Try again in a moment.'; return; }
     err.textContent = '';
-    products.push({ id:nextId++, name, sub:sub||(type==='mug'?'Mug':'Tumbler'), price, badge, type, color, brand, photo });
-    renderProducts();
-    renderEditTable();
+    const product = { id: Date.now(), name, sub:sub||(type==='mug'?'Mug':'Tumbler'), price, badge, type, color, brand, photo: pendingPhoto || null };
+    const saved = await runProductChange(document.getElementById('addProductBtn'), 'Saving…', async () => {
+      await writeProduct(product.id, product);
+      products.push(product);
+      renderProducts();
+      renderEditTable();
+    }, `✓ "${name}" added to shop`);
+    if (!saved) return;
     clearForm();
-    flashSaved();
-    showToast(`✓  "${name}" added to shop!`);
     setTimeout(()=>document.getElementById('products').scrollIntoView({behavior:'smooth'}), 300);
   }
 
@@ -2866,7 +3016,7 @@
   }
 
   // ── INIT ──
-  renderProducts();
+  loadProducts();
 
   // ── MOBILE MENU ──
   function toggleMobileMenu() {
@@ -3408,33 +3558,6 @@
   }
 
   // ── CART ──
-  function addToCart(btn, name, price) {
-    // Find product
-    const product = products.find(p => p.name === name);
-    if (!product) return;
-
-    // Add to cart items
-    const existing = cartItems.find(i => i.id === product.id);
-    if (existing) {
-      existing.qty++;
-    } else {
-      cartItems.push({ ...product, qty: 1 });
-    }
-
-    // Update count
-    cartCount = cartItems.reduce((sum, i) => sum + i.qty, 0);
-    document.getElementById('cartCount').textContent = cartCount;
-
-    btn.textContent = '✓ Added';
-    btn.style.background = 'var(--green)';
-    setTimeout(() => {
-      btn.textContent = 'Add +';
-      btn.style.background = '';
-    }, 1500);
-
-    showToast(`✓ ${name} added to cart!`);
-  }
-
   function openCart() {
     renderCart();
     document.getElementById('cartModal').classList.add('show');
@@ -3465,8 +3588,8 @@
       <div class="cart-item">
         <div class="cart-item-color" style="background:${item.color};"></div>
         <div class="cart-item-info">
-          <div class="cart-item-name">${item.name}</div>
-          <div class="cart-item-sub">${item.sub}</div>
+          <div class="cart-item-name">${esc(item.name)}</div>
+          <div class="cart-item-sub">${esc(item.sub)}</div>
           <div class="cart-item-price">$${(item.price * item.qty).toFixed(2)}</div>
         </div>
         <div class="cart-item-qty">
@@ -3501,6 +3624,7 @@
   }
 
   function openCheckout() {
+    if (!shopIsOpen()) return;
     closeCart();
     document.getElementById('checkoutModal').classList.add('show');
     updateOrderSummary();
@@ -3517,7 +3641,7 @@
     const total = subtotal + shipping + tax;
 
     document.getElementById('summaryItems').innerHTML = cartItems.map(i =>
-      `<div class="summary-line"><span>${i.name} x${i.qty}</span><span>$${(i.price * i.qty).toFixed(2)}</span></div>`
+      `<div class="summary-line"><span>${esc(i.name)} x${i.qty}</span><span>$${(i.price * i.qty).toFixed(2)}</span></div>`
     ).join('');
     document.getElementById('summarySubtotal').textContent = `$${subtotal.toFixed(2)}`;
     document.getElementById('summaryShipping').textContent = shipping === 0 ? 'FREE' : `$${shipping.toFixed(2)}`;
@@ -3543,6 +3667,7 @@
   }
 
   async function placeOrder() {
+    if (!shopIsOpen()) return;
     // Clear previous errors
     document.querySelectorAll('.checkout-error').forEach(e => e.remove());
     document.querySelectorAll('.input-error').forEach(e => e.classList.remove('input-error'));
@@ -3833,18 +3958,18 @@
   function getSearchResultsHTML(results, query) {
     function highlight(text, q) {
       const idx = text.toLowerCase().indexOf(q);
-      if (idx === -1) return text;
-      return text.slice(0, idx) + '<em>' + text.slice(idx, idx + q.length) + '</em>' + text.slice(idx + q.length);
+      if (idx === -1) return esc(text);
+      return esc(text.slice(0, idx)) + '<em>' + esc(text.slice(idx, idx + q.length)) + '</em>' + esc(text.slice(idx + q.length));
     }
     return results.map(p => `
       <div class="search-result-item" onclick="scrollToProduct(${p.id})">
         <div class="search-result-color" style="background:${p.color};"></div>
         <div class="search-result-info">
           <div class="search-result-name">${highlight(p.name, query)}</div>
-          <div class="search-result-sub">${p.sub}</div>
+          <div class="search-result-sub">${esc(p.sub)}</div>
         </div>
         <div class="search-result-price">$${p.price.toFixed(2)}</div>
-        <button class="search-result-add" onclick="event.stopPropagation(); addToCartById(${p.id}, this)">Add +</button>
+        <button class="search-result-add" onclick="event.stopPropagation(); addToCartById(${p.id}, this)">${SHOP_OPEN ? 'Add +' : 'Soon'}</button>
       </div>
     `).join('');
   }
@@ -3911,6 +4036,7 @@
   }
 
   function addToCartById(id, btn) {
+    if (!shopIsOpen()) return;
     const product = products.find(p => p.id === id);
     if (!product) return;
     const existing = cartItems.find(i => i.id === id);
